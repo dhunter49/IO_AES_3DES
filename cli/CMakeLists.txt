@@ -14,6 +14,9 @@ find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core)
 
 add_executable(cli
   main.cpp
+  commands.h
+  commands.cpp
+  errors.h
 )
 target_link_libraries(cli PRIVATE Qt${QT_VERSION_MAJOR}::Core)
 
