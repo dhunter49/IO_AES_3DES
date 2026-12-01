@@ -16,7 +16,7 @@ add_executable(cli
   main.cpp
   commands.h
   commands.cpp
-  errors.h
+  usageError.h
 )
 target_link_libraries(cli PRIVATE Qt${QT_VERSION_MAJOR}::Core)
 
@@ -25,3 +25,5 @@ install(TARGETS cli
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
+
+target_link_libraries(cli PRIVATE errors)
