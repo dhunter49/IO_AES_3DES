@@ -17,6 +17,8 @@ add_library(crypto STATIC
   3des/threedes_tables.h
   3des/threedes_bits.h
   3des/threedes_bits.cpp
+  3des/threedes.h
+  3des/threedes.cpp
 )
 
 target_link_libraries(crypto PUBLIC Qt${QT_VERSION_MAJOR}::Core)
