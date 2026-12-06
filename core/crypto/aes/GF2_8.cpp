@@ -12,12 +12,11 @@ uint16_t GF2_8::msb_uint16(uint16_t n) {
 	return (n >> 1);
 }
 
-uint8_t GF2_8::add_GF_2_8(uint8_t a, uint8_t b) {
+uint8_t GF2_8::add(uint8_t a, uint8_t b) {
 	return a ^ b;
 }
 
-uint8_t GF2_8::mult_GF_2_8(uint8_t a, uint8_t b) {
-	// 1. mnożenie
+uint16_t GF2_8::mult_no_mod(uint8_t a, uint8_t b) {
 	uint16_t ab = 0;
 	uint16_t a_uint16 = (uint16_t)a;
 	uint16_t b_uint16 = (uint16_t)b;
@@ -30,34 +29,45 @@ uint8_t GF2_8::mult_GF_2_8(uint8_t a, uint8_t b) {
 		a_uint16 = a_uint16 << 1;
 	}
 
-	// 2. dzielenie przez irrpoly -> ab % irrpoly
-	uint16_t irrpoly_shift = 0;
-	while (msb_uint16(ab) >= msb_uint16(IRRPOLY_GF_2_8)) {
-		irrpoly_shift = IRRPOLY_GF_2_8;
-		while (msb_uint16(ab) != msb_uint16(irrpoly_shift)) {
-			irrpoly_shift = irrpoly_shift << 1;
-		}
-		ab = ab ^ irrpoly_shift;
-	}
-	return uint8_t(ab);
+	return ab;
 }
 
-uint8_t GF2_8::pow_GF_2_8(uint8_t a, uint8_t n) {
+// potential edge case: x^16 poly, reducible poly
+uint8_t GF2_8::mod(uint16_t a, uint16_t poly) {
+	uint16_t irrpoly_shift = 0;
+	while (msb_uint16(a) >= msb_uint16(poly)) {
+		irrpoly_shift = poly;
+		while (msb_uint16(a) != msb_uint16(irrpoly_shift)) {
+			irrpoly_shift = irrpoly_shift << 1;
+		}
+		a = a ^ irrpoly_shift;
+	}
+	return uint8_t(a);
+}
+
+// a * b w GF(2^8) => (a * b) % irrpoly
+uint8_t GF2_8::mult(uint8_t a, uint8_t b) {
+	uint16_t ab = GF2_8::mult_no_mod(a, b);
+	ab = GF2_8::mod(ab, IRRPOLY_GF_2_8);
+	return ab;
+}
+
+uint8_t GF2_8::pow(uint8_t a, uint8_t n) {
 	// a^0 = 1
 	if (n == 0) {
 		return 1;
 	}
 	// a^n = (a^2)^n/2
 	else if (n % 2 == 0) {
-		return pow_GF_2_8(mult_GF_2_8(a, a), n >> 1);
+		return pow(mult(a, a), n >> 1);
 	}
 	// a^n = a * (a^2)^[(n-1)/2]
 	else if (n % 2 == 1) {
-		return mult_GF_2_8(a,
-			pow_GF_2_8(mult_GF_2_8(a, a), (add_GF_2_8(n, 1) >> 1)));
+		return mult(a,
+			pow(mult(a, a), (add(n, 1) >> 1)));
 	}
 }
 
-uint8_t GF2_8::inv_GF_2_8(uint8_t a) {
-	return pow_GF_2_8(a, 254);
+uint8_t GF2_8::inv(uint8_t a) {
+	return pow(a, 254);
 }
