@@ -1,7 +1,4 @@
-#include <iostream>
 #include "GF2_8.h"
-
-using namespace std;
 
 uint16_t GF2_8::msb_uint16(uint16_t n) {
 	n |= n >> 1;

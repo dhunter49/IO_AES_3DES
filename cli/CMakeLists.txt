@@ -16,6 +16,7 @@ add_executable(cli
   main.cpp
 )
 target_link_libraries(cli PRIVATE Qt${QT_VERSION_MAJOR}::Core)
+target_link_libraries(cli PRIVATE Qt${QT_VERSION_MAJOR}::Core crypto)
 
 include(GNUInstallDirs)
 install(TARGETS cli
