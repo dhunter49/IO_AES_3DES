@@ -15,11 +15,12 @@ using ChunkHandler = std::function<void(const QByteArray &in, bool isLast, QByte
 // May throw IoError
 QByteArray readAll(const QString &path);
 // May throw IoError
-void writeAll(const QString &path, const QByteArray &data);
+void writeAll(const QString &path, const QByteArray &data, bool overwrite = false);
 // May throw IoError and whatever handler throws
 void processFile(const QString &inPath, const QString &outPath,
                  const ChunkHandler &handler,
-                 qint64 chunkSize = kDefaultChunkSize);
+                 qint64 chunkSize = kDefaultChunkSize,
+                 bool overwrite = false);
 
 } // namespace FileIO
 
