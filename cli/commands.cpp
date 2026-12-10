@@ -1,5 +1,10 @@
 #include "commands.h"
 #include "usageError.h"
+#include "keygen.h"
+#include "algorithm.h"
+#include <QFile>
+#include "fileio.h"
+#include <QTextStream>
 
 namespace {
 
@@ -96,7 +101,8 @@ struct CryptoArgs {
 };
 
 struct KeygenArgs {
-    QString algorithm;
+    QString algorithmString;
+    Algorithm algorithm;
     int keySize = 128;
     QString output;
     bool force = false;
@@ -172,10 +178,14 @@ CryptoArgs readCryptoArgs(const QCommandLineParser &parser, bool isEncrypt){
 KeygenArgs readKeygenArgs(const QCommandLineParser &parser) {
     KeygenArgs args;
     // Algorithm is always required for keygen
-    args.algorithm = choice(parser, "algorithm", {"aes", "3des"});
+    args.algorithmString = choice(parser, "algorithm", {"aes", "3des"});
+    const auto algorithm = algorithmFromString(args.algorithmString);
+    if(!algorithm)
+        throw std::runtime_error("After veryfing the algorithm text it was not correctly translated to enum type.");
+    args.algorithm = *algorithm;
 
     // --key-size applies only to AES
-    if (parser.isSet("key-size") && args.algorithm != "aes")
+    if (parser.isSet("key-size") && args.algorithmString != "aes")
         throw UsageError("opcja --key-size dotyczy wyłącznie algorytmu AES");
     args.keySize = optionalChoice(parser, "key-size", {"128", "192", "256"}).toInt();
 
@@ -219,7 +229,22 @@ int handleDecrypt(QCommandLineParser &parser) {
 
 int handleKeygen(QCommandLineParser &parser) {
     const KeygenArgs args = readKeygenArgs(parser);
-    Q_UNUSED(args);
+    QByteArray key = Keygen::generateKey(args.algorithm, args.keySize);
+
+    const QByteArray hex = key.toHex() + '\n';
+
+    if (args.output.isEmpty() || args.output == "-") {
+        QFile out;
+        if (!out.open(stdout, QIODevice::WriteOnly))
+            throw IoError("Nie można otworzyć stdout");
+        out.write(hex);
+        out.flush();
+        return 0;
+    }
+
+    FileIO::writeAll(args.output, hex, args.force);
+
+    QTextStream(stderr) << "Klucz zapisany do " << args.output << "\n";
     return 0;
 }
 

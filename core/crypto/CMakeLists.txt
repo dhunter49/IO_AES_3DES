@@ -9,11 +9,15 @@ find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core)
 
 add_library(crypto STATIC
-  crypto.cpp
-  crypto.h
+
+
   iblockcipher.h
   cipherfactory.h
   algorithm.h
+  keygen.h
+  keygen.cpp
+  algorithm.cpp
+
 )
 
 target_link_libraries(crypto PUBLIC Qt${QT_VERSION_MAJOR}::Core)

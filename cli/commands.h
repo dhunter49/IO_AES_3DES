@@ -6,6 +6,7 @@
 #include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QCommandLineOption>
+#include <functional>
 
 struct CommandSpec {
     QString name;

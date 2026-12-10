@@ -27,3 +27,5 @@ install(TARGETS cli
 )
 
 target_link_libraries(cli PRIVATE errors)
+target_link_libraries(cli PRIVATE crypto)
+target_link_libraries(cli PRIVATE fileio)

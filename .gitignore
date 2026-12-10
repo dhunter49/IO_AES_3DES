@@ -57,3 +57,6 @@ compile_commands.json
 
 # Visual studio files
 .vs
+
+# CLion files
+.idea/
