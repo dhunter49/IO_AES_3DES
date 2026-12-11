@@ -16,8 +16,8 @@ add_library(crypto STATIC
   algorithm.h
   aes/gf2_8.cpp
   aes/gf2_8.h
-  aes/aes_init.cpp 
-  aes/aes_init.h 
+  aes/aes.cpp 
+  aes/aes.h
 )
 
 target_link_libraries(crypto PUBLIC Qt${QT_VERSION_MAJOR}::Core)

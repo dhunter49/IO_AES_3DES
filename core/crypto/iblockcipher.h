@@ -12,8 +12,8 @@ public:
     virtual QString name() const = 0;
     // Implied unsigned value
     virtual int blockSize();
-    // Returns false if provided key is incorrect lenght
-    // Valid lenghts: AES: 16/24/32 B, 3DES: 16/24 B
+    // Returns false if provided key is incorrect length
+    // Valid lengths: AES: 16/24/32 B, 3DES: 16/24 B
     virtual bool setKey(const QByteArray &key) = 0;
 
     virtual void encryptBlock(const uchar *in, uchar *out) const = 0;

@@ -2,22 +2,44 @@
 #define aes_H
 
 #include <iostream>
+#include <QByteArray>
 
-static class AES {
-private:
-	uint8_t* sbox;
-	// todo: rcon, keyexpansion
+class AES {
+public: // set to private after testing
+	uint8_t m_sbox[256]{};
+	uint8_t m_rcon[10]{};
+	uint8_t m_mix_col_matrix[16]{};
+
+	uint8_t m_key[32]{};
+	uint8_t m_expanded_key[240]{};
+	int m_Nr;                  // number of rounds in Cipher (128|192|256 -> 10|12|14)
+	int m_Nk;                  // number of 32-bit words in the key (128|192|256 -> 4|6|8)
 
 public:
-	// todo: add function args and return types
+	//init functions
+	void sbox_gen();
+	void rcon_gen();
+	void mix_col_matrix_gen();
 
-	// AES steps:
-	static void sub_bytes(uint8_t* state);
-	static void shift_rows(uint8_t* state);
-	static void mix_columns(uint8_t* state);
-	static void add_round_key(uint8_t* state);
+	bool setKey(const QByteArray& key); // add override
+	void key_expansion();
 
-	// main encryption loop for a single block: to be integrated with the crypto.h file
-	static void cipher(uint8_t* state);
+	AES() {
+		sbox_gen();
+		rcon_gen();
+		mix_col_matrix_gen();
+	}
+
+	// helper functions
+	static void print_state(uint8_t* state);
+
+	// main AES encryption steps:
+	void sub_bytes(uint8_t* state);
+	void shift_rows(uint8_t* state);
+	void mix_columns(uint8_t* state);
+	void add_round_key(uint8_t* state);
+
+	// main encryption functions:
+	uint8_t* cipher(uint8_t* in, int Nr, uint8_t* expanded_key);
 };
 #endif
