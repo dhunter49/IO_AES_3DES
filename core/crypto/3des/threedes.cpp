@@ -59,3 +59,24 @@ void ThreeDES::decryptBlock(const uchar *in, uchar *out) const {
     Q_UNUSED(in);
     Q_UNUSED(out);
 }
+
+uint32_t ThreeDES::feistel(uint32_t right32, uint64_t subkey48) {
+
+    uint64_t expanded = ThreeDESBits::permute(right32, ThreeDESTables::E, 32, 48);
+    uint64_t xored = expanded ^ subkey48;
+
+    uint32_t sboxOutput = 0;
+    for (int i = 0; i < 8; ++i) {
+        int shift = 42 - (i * 6);
+        uint8_t sixBits = static_cast<uint8_t>((xored >> shift) & 0x3F);
+
+        int row = ((sixBits & 0x20) >> 4) | (sixBits & 0x01);
+        int col = (sixBits >> 1) & 0x0F;
+
+        uint32_t val = ThreeDESTables::SBOX[i][row][col];
+        sboxOutput = (sboxOutput << 4) | (val & 0x0F);
+    }
+    return static_cast<uint32_t>(
+        ThreeDESBits::permute(sboxOutput, ThreeDESTables::P, 32, 32)
+        );
+}

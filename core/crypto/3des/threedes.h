@@ -25,6 +25,7 @@ private:
     bool m_keySet = false;
 
     static void generateSubkeys(uint64_t key64, uint64_t subkeys[16]);
+    static uint32_t feistel(uint32_t right32, uint64_t subkey48);
 };
 
 #endif
