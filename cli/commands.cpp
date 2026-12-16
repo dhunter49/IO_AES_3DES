@@ -5,6 +5,10 @@
 #include <QFile>
 #include "fileio.h"
 #include <QTextStream>
+#include "mode.h"
+#include "modecipher.h"
+#include <QRandomGenerator>
+#include "cipherfactory.h"
 
 namespace {
 
@@ -87,7 +91,8 @@ int positiveInt(const QCommandLineParser &parser, const QString &parameterName, 
 
 // Parsed arguments structures
 struct CryptoArgs {
-    QString algorithm;
+    QString algorithmString;
+    Algorithm algorithm;
     QString implementation;
     QString mode;
     QString keyPath;
@@ -144,7 +149,10 @@ CryptoArgs readCryptoArgs(const QCommandLineParser &parser, bool isEncrypt){
 
     if(isEncrypt || args.raw)
         // Check if algorithm is set correctly when it's required
-        args.algorithm = choice(parser, "algorithm", {"aes", "3des"});
+        args.algorithmString = choice(parser, "algorithm", {"aes", "3des"});
+        const auto algorithm = algorithmFromString(args.algorithmString);
+        if(!algorithm)
+            throw std::runtime_error("After veryfing the algorithm text it was not correctly translated to enum type.");
     else if (parser.isSet("algorithm"))
         // Decrypting and no --raw
         // Throw error when algorithm shall not be set, but is
@@ -165,7 +173,7 @@ CryptoArgs readCryptoArgs(const QCommandLineParser &parser, bool isEncrypt){
 
     // Check if --key-size is used only when applicable
     if (parser.isSet("key-size")) {
-        if (!args.algorithm.isEmpty() && args.algorithm != "aes")
+        if (!args.algorithmString.isEmpty() && args.algorithmString != "aes")
             throw UsageError("opcja --key-size dotyczy wyłącznie algorytmu AES");
         if (!isEncrypt && !args.raw)
             throw UsageError("opcja --key-size przy deszyfrowaniu jest dozwolona tylko z --raw");
@@ -214,10 +222,94 @@ BenchArgs readBenchArgs(const QCommandLineParser &parser) {
     return args;
 }
 
+QByteArray parseHexStrict(const QString &hexStr, const QString &fieldName) {
+    const QByteArray clean = hexStr.trimmed().toLatin1();
+    if (clean.size() % 2 != 0)
+        throw UsageError("Nieparzysta liczba znaków hex dla " + fieldName.toStdString());
+    const QByteArray decoded = QByteArray::fromHex(clean);
+    if (decoded.size() * 2 != clean.size())
+        throw UsageError("Niepoprawny format hex dla " + fieldName.toStdString());
+    return decoded;
+}
+
+QByteArray generateRandomIv(int size) {
+    QByteArray iv(size, Qt::Uninitialized);
+    QRandomGenerator::system()->fillRange(reinterpret_cast<quint32 *>(iv.data()), size / 4);
+    return iv;
+}
+
+QByteArray buildFileHeader(Algorithm algorithm, Mode mode, const QByteArray &iv) {
+    QByteArray header;
+    header.append("ENC1", 4);
+    header.append(static_cast<char>(algorithm));
+    header.append(static_cast<char>(mode));
+    header.append(static_cast<char>(iv.size()));
+    header.append(iv);
+    return header;
+}
+
 // Command handlers
 int handleEncrypt(QCommandLineParser &parser) {
     const CryptoArgs args = readCryptoArgs(parser, true);
-    Q_UNUSED(args);
+
+    const auto modeOpt = modeFromString(args.mode);
+    if (!modeOpt)
+        throw UsageError("Nieprawidłowy tryb szyfrowania");
+
+    QByteArray keyBytes;
+    if (!args.keyHex.isEmpty()) {
+        keyBytes = parseHexStrict(args.keyHex, "--key");
+    } else {
+        const QByteArray fileContent = FileIO::readAll(args.keyPath);
+        keyBytes = parseHexStrict(QString::fromLatin1(fileContent), "--key-file");
+    }
+
+    auto blockCipher = makeBlockCipher(args.algorithm);
+    if (!blockCipher)
+        throw std::runtime_error("Nie udało się utworzyć szyfru blokowego");
+
+    ModeCipher cipher(std::move(blockCipher));
+    if (!cipher.setKey(keyBytes))
+        throw UsageError("Nieprawidłowa długość klucza dla wybranego algorytmu");
+
+    QByteArray iv;
+    if (args.raw) {
+        iv = parseHexStrict(args.iv, "--iv");
+        if (*modeOpt != Mode::ECB && iv.size() != cipher.blockSize())
+            throw UsageError("Nieprawidłowa długość IV");
+    } else if (*modeOpt != Mode::ECB) {
+        iv = generateRandomIv(cipher.blockSize());
+    }
+
+    if (!cipher.begin(*modeOpt, true, iv))
+        throw std::runtime_error("Nie udało się zainicjalizować trybu szyfrowania");
+
+    bool headerWritten = args.raw;
+
+    FileIO::processFile(
+        args.input,
+        args.output,
+        [&](const QByteArray &in, bool isLast, QByteArray &out) {
+            if (!headerWritten) {
+                out.append(buildFileHeader(args.algorithm, *modeOpt, iv));
+                headerWritten = true;
+            }
+
+            if (!in.isEmpty()) {
+                out.append(cipher.update(in));
+            }
+
+            if (isLast) {
+                const auto finalData = cipher.finish();
+                if (!finalData)
+                    throw std::runtime_error("Błąd finalizacji szyfrowania");
+                out.append(*finalData);
+            }
+        },
+        FileIO::kDefaultChunkSize,
+        args.force
+        );
+
     return 0;
 }
 

@@ -17,6 +17,7 @@ add_library(crypto STATIC
   keygen.h
   keygen.cpp
   algorithm.cpp
+  cipherfactory.cpp
 
 )
 
