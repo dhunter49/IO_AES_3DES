@@ -161,7 +161,7 @@ void AES::print_state(uint8_t* state) {
 	std::cout << std::endl;
 }
 
-// == main AES encryption steps ===
+// == AES encryption steps ===
 
 void AES::sub_bytes(uint8_t* state) {
 	for (int i = 0; i < 16; i++) {
@@ -190,3 +190,67 @@ void AES::mix_columns(uint8_t* state) {
 		state[i] = state_after[i];
 	}
 }
+
+void AES::add_round_key(uint8_t* state, uint8_t* expanded_key_block) {
+	for (int row = 0; row < 4; row++) {
+		for (int col = 0; col < 4; col++) {
+			state[4 * col + row] = state[4 * col + row] ^ expanded_key_block[4 * row + col];
+		}
+	}
+}
+
+// == main encryption / decryption functions ==
+
+void AES::cipher(uint8_t* state) { 
+	add_round_key(state, &m_expanded_key[0]);
+
+	for (int round = 1; round <= m_Nr - 1; round++) {
+		sub_bytes(state);
+		shift_rows(state);
+		mix_columns(state);
+		add_round_key(state, &m_expanded_key[16 * round]);
+	}
+
+	sub_bytes(state);
+	shift_rows(state);
+	add_round_key(state, &m_expanded_key[16 * m_Nr]);
+}
+
+// verbose version of cipher (prints encryption steps)
+void AES::cipher(uint8_t* state) { // in
+	add_round_key(state, &m_expanded_key[0]);
+
+	for (int round = 1; round <= m_Nr - 1; round++) {
+		std::cout << "=========== round " << round << " ========" << std::endl;
+		std::cout << "start of round: " << std::endl;
+		print_state(state);
+
+		std::cout << "after subbytes: " << std::endl;
+		sub_bytes(state);
+		print_state(state);
+
+		std::cout << "after shiftrows: " << std::endl;
+		shift_rows(state);
+		print_state(state);
+
+		std::cout << "after mixcolumns: " << std::endl;
+		mix_columns(state);
+		print_state(state);
+
+		add_round_key(state, &m_expanded_key[16 * round]);
+	}
+
+	std::cout << "after subbytes: " << std::endl;
+	sub_bytes(state);
+	print_state(state);
+
+	std::cout << "after shiftrows: " << std::endl;
+	shift_rows(state);
+	print_state(state);
+
+	add_round_key(state, &m_expanded_key[16 * m_Nr]);
+	std::cout << "output: " << std::endl;
+	print_state(state);
+}
+
+

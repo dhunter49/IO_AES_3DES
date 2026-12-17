@@ -33,13 +33,13 @@ public:
 	// helper functions
 	static void print_state(uint8_t* state);
 
-	// main AES encryption steps:
+	// == AES encryption steps ==
 	void sub_bytes(uint8_t* state);
 	void shift_rows(uint8_t* state);
 	void mix_columns(uint8_t* state);
-	void add_round_key(uint8_t* state);
+	void add_round_key(uint8_t* state, uint8_t* expanded_key_block);
 
-	// main encryption functions:
-	uint8_t* cipher(uint8_t* in, int Nr, uint8_t* expanded_key);
+	// == main encryption / decryption functions ==
+	void cipher(uint8_t* state);
 };
 #endif
