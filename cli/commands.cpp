@@ -147,13 +147,15 @@ CryptoArgs readCryptoArgs(const QCommandLineParser &parser, bool isEncrypt){
     else
         args.keyHex = parser.value("key");
 
-    if(isEncrypt || args.raw)
+    if(isEncrypt || args.raw) {
         // Check if algorithm is set correctly when it's required
         args.algorithmString = choice(parser, "algorithm", {"aes", "3des"});
         const auto algorithm = algorithmFromString(args.algorithmString);
         if(!algorithm)
+            // This should never happen, would mean the fuction made to translate string to enums doesn't have all types.
             throw std::runtime_error("After veryfing the algorithm text it was not correctly translated to enum type.");
-    else if (parser.isSet("algorithm"))
+        args.algorithm = *algorithm;
+    } else if (parser.isSet("algorithm"))
         // Decrypting and no --raw
         // Throw error when algorithm shall not be set, but is
         throw UsageError("Opcja --algorithm może być ustawiona tylko razem z --raw");
@@ -161,7 +163,11 @@ CryptoArgs readCryptoArgs(const QCommandLineParser &parser, bool isEncrypt){
     // Check if other options are set when --raw is
     if(args.raw){
         args.mode = choice(parser, "mode", {"ecb", "cbc", "ctr"});
-        args.iv = required(parser, "iv");
+        if (args.mode != "ecb") {
+            args.iv = required(parser, "iv");
+        } else if (parser.isSet("iv")) {
+            throw UsageError("opcja --iv nie jest dozwolona w trybie ECB");
+        }
     } else {
         // Without --raw, --iv is forbidden and --mode cannot override header on decrypt
         if (parser.isSet("iv"))
