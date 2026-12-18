@@ -55,13 +55,13 @@ namespace {
 }
 
 // === init functions ===
-void AES::sbox_gen() {
+void AES::gen_sbox() {
 	for (int i = 0; i < 256; i++) {
 		m_sbox[i] = (int)aff((uint8_t)i);
 	}
 }
 
-void AES::mix_col_matrix_gen() {
+void AES::gen_mix_col_matrix() {
 	uint8_t mix_col_mat[16] =
 	{
 		2,3,1,1,
@@ -72,7 +72,7 @@ void AES::mix_col_matrix_gen() {
 	std::memcpy(m_mix_col_matrix, mix_col_mat, 16);
 }
 
-void AES::rcon_gen() {
+void AES::gen_rcon() {
 	uint8_t power_byte = 0x01;
 	for (int i = 0; i < 10; i++) {
 		m_rcon[i] = power_byte;
@@ -80,6 +80,24 @@ void AES::rcon_gen() {
 	}
 
 }
+
+void AES::gen_inv_sbox() {
+	for (int i = 0; i < 256; i++) {
+		m_inv_sbox[m_sbox[i]] = i;
+	}
+}
+
+void AES::gen_inv_mix_col_matrix() {
+	uint8_t inv_mix_col_mat[16] =
+	{
+		0x0e, 0x0b, 0x0d, 0x09,
+		0x09, 0x0e, 0x0b, 0x0d,
+		0x0d, 0x09, 0x0e, 0x0b,
+		0x0b, 0x0d, 0x09, 0x0e
+	};
+	std::memcpy(m_inv_mix_col_matrix, inv_mix_col_mat, 16);
+}
+
 
 bool AES::setKey(const QByteArray& key) {
 	switch (key.size()) {
@@ -199,58 +217,99 @@ void AES::add_round_key(uint8_t* state, uint8_t* expanded_key_block) {
 	}
 }
 
-// == main encryption / decryption functions ==
+// == AES decryption steps ===
 
-void AES::cipher(uint8_t* state) { 
-	add_round_key(state, &m_expanded_key[0]);
-
-	for (int round = 1; round <= m_Nr - 1; round++) {
-		sub_bytes(state);
-		shift_rows(state);
-		mix_columns(state);
-		add_round_key(state, &m_expanded_key[16 * round]);
+void AES::inv_sub_bytes(uint8_t* state) {
+	for (int i = 0; i < 16; i++) {
+		state[i] = m_inv_sbox[state[i]];
 	}
-
-	sub_bytes(state);
-	shift_rows(state);
-	add_round_key(state, &m_expanded_key[16 * m_Nr]);
 }
 
-// verbose version of cipher (prints encryption steps)
-void AES::cipher(uint8_t* state) { // in
+void AES::inv_shift_rows(uint8_t* state) {
+	shift_row_left(&state[4], 3);
+	shift_row_left(&state[8], 2);
+	shift_row_left(&state[12], 1);
+}
+
+void AES::inv_mix_columns(uint8_t* state) {
+	uint8_t state_after[16]{};
+	for (int row = 0; row < 4; row++) {
+		for (int col = 0; col < 4; col++) {
+			state_after[4 * row + col] =
+				GF2_8::mult(m_inv_mix_col_matrix[4 * row + 0], state[4 * 0 + col]) ^
+				GF2_8::mult(m_inv_mix_col_matrix[4 * row + 1], state[4 * 1 + col]) ^
+				GF2_8::mult(m_inv_mix_col_matrix[4 * row + 2], state[4 * 2 + col]) ^
+				GF2_8::mult(m_inv_mix_col_matrix[4 * row + 3], state[4 * 3 + col]);
+		}
+	}
+	for (int i = 0; i < 16; i++) {
+		state[i] = state_after[i];
+	}
+}
+
+// == main encryption / decryption functions ==
+
+void AES::cipher(uint8_t* plaintext, uint8_t* ciphertext) { 
+	
+	//plaintext -> state
+	uint8_t state[16]{};
+	for (int row = 0; row < 4; row++) {
+		for (int col = 0; col < 4; col++) {
+			state[4 * row + col] = plaintext[4 * col + row];
+		}
+	}
+	
+	// AES encryption
 	add_round_key(state, &m_expanded_key[0]);
 
 	for (int round = 1; round <= m_Nr - 1; round++) {
-		std::cout << "=========== round " << round << " ========" << std::endl;
-		std::cout << "start of round: " << std::endl;
-		print_state(state);
-
-		std::cout << "after subbytes: " << std::endl;
 		sub_bytes(state);
-		print_state(state);
-
-		std::cout << "after shiftrows: " << std::endl;
 		shift_rows(state);
-		print_state(state);
-
-		std::cout << "after mixcolumns: " << std::endl;
 		mix_columns(state);
-		print_state(state);
-
 		add_round_key(state, &m_expanded_key[16 * round]);
 	}
 
-	std::cout << "after subbytes: " << std::endl;
 	sub_bytes(state);
-	print_state(state);
-
-	std::cout << "after shiftrows: " << std::endl;
 	shift_rows(state);
-	print_state(state);
-
 	add_round_key(state, &m_expanded_key[16 * m_Nr]);
-	std::cout << "output: " << std::endl;
-	print_state(state);
+
+	//state -> ciphertext
+    for (int row = 0; row < 4; row++) {
+        for (int col = 0; col < 4; col++) {
+            ciphertext[4 * row + col] = state[4 * col + row];
+        }
+    }
+}
+
+void AES::inv_cipher(uint8_t* ciphertext, uint8_t* plaintext) {
+	//ciphertext -> state
+	uint8_t state[16]{};
+	for (int row = 0; row < 4; row++) {
+		for (int col = 0; col < 4; col++) {
+			state[4 * row + col] = ciphertext[4 * col + row];
+		}
+	}
+
+	// AES encryption
+	add_round_key(state, &m_expanded_key[16 * m_Nr]);
+
+	for (int round = m_Nr - 1; round >= 1; round--) {
+		inv_shift_rows(state);
+		inv_sub_bytes(state);
+		add_round_key(state, &m_expanded_key[16 * round]);
+		inv_mix_columns(state);
+	}
+
+	inv_shift_rows(state);
+	inv_sub_bytes(state);
+	add_round_key(state, &m_expanded_key[0]);
+
+	//state -> plaintext
+	for (int row = 0; row < 4; row++) {
+		for (int col = 0; col < 4; col++) {
+			plaintext[4 * row + col] = state[4 * col + row];
+		}
+	}
 }
 
 
