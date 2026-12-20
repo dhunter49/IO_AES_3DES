@@ -3,9 +3,11 @@
 
 #include <iostream>
 #include <QByteArray>
+#include "../iblockcipher.h"
 
-class AES {
-public: // set to private after testing
+class AesBlockCipher : public IBlockCipher {
+private:
+	// fixed arrays for certain operations (sub_bytes/mix_columns/key_expansion) 
 	uint8_t m_sbox[256]{};
 	uint8_t m_mix_col_matrix[16]{};
 
@@ -20,7 +22,13 @@ public: // set to private after testing
 	int m_Nk;                  // number of 32-bit words in the key (128|192|256 -> 4|6|8)
 
 public:
-	//init functions
+	// Algorithm name such as "AES-128", "3DES"
+	QString name() const override;
+
+	// Implied unsigned value
+	int blockSize() override;
+
+	// init functions populating the fixed arrays
 	void gen_sbox();
 	void gen_mix_col_matrix();
 
@@ -29,10 +37,7 @@ public:
 
 	void gen_rcon();
 
-	bool setKey(const QByteArray& key); // add override
-	void key_expansion();
-
-	AES() {
+	AesBlockCipher() {
 		gen_sbox();
 		gen_mix_col_matrix();
 
@@ -42,22 +47,27 @@ public:
 		gen_rcon();
 	}
 
-	// helper functions
+	// key handling functions 
+	bool setKey(const QByteArray& key) override;
+	void key_expansion();
+
+	// helper functions for testing
 	static void print_state(uint8_t* state);
+	static bool states_match(uint8_t* state_a, uint8_t* state_b); 
 
 	// == AES encryption steps ==
-	void sub_bytes(uint8_t* state);
-	void shift_rows(uint8_t* state);
-	void mix_columns(uint8_t* state);
-	void add_round_key(uint8_t* state, uint8_t* expanded_key_block);
+	void sub_bytes(uint8_t* state) const;
+	void shift_rows(uint8_t* state) const;
+	void mix_columns(uint8_t* state) const;
+	void add_round_key(uint8_t* state, const uint8_t* expanded_key_block) const;
 
 	// == AES decryption steps ==
-	void inv_sub_bytes(uint8_t* state);
-	void inv_shift_rows(uint8_t* state);
-	void inv_mix_columns(uint8_t* state);
+	void inv_sub_bytes(uint8_t* state) const;
+	void inv_shift_rows(uint8_t* state) const;
+	void inv_mix_columns(uint8_t* state) const;
 
 	// == main encryption / decryption functions ==
-	void cipher(uint8_t* plaintext, uint8_t* ciphertext);
-	void inv_cipher(uint8_t* ciphertext, uint8_t* plaintext);
+	void encryptBlock(const uchar* plaintext, uchar* ciphertext) const override;
+	void decryptBlock(const uchar* ciphertext, uchar* plaintext) const override;
 };
 #endif

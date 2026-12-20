@@ -3,7 +3,6 @@
 
 #include <iostream>
 #include <iomanip>
-// #include <QByteArray>
 
 namespace {
 	uint8_t aff(uint8_t a) {
@@ -54,14 +53,17 @@ namespace {
 	}
 }
 
+int AesBlockCipher::blockSize() { return 16; }
+QString AesBlockCipher::name() const { return "AES"; }
+
 // === init functions ===
-void AES::gen_sbox() {
+void AesBlockCipher::gen_sbox() {
 	for (int i = 0; i < 256; i++) {
 		m_sbox[i] = (int)aff((uint8_t)i);
 	}
 }
 
-void AES::gen_mix_col_matrix() {
+void AesBlockCipher::gen_mix_col_matrix() {
 	uint8_t mix_col_mat[16] =
 	{
 		2,3,1,1,
@@ -72,7 +74,7 @@ void AES::gen_mix_col_matrix() {
 	std::memcpy(m_mix_col_matrix, mix_col_mat, 16);
 }
 
-void AES::gen_rcon() {
+void AesBlockCipher::gen_rcon() {
 	uint8_t power_byte = 0x01;
 	for (int i = 0; i < 10; i++) {
 		m_rcon[i] = power_byte;
@@ -81,13 +83,13 @@ void AES::gen_rcon() {
 
 }
 
-void AES::gen_inv_sbox() {
+void AesBlockCipher::gen_inv_sbox() {
 	for (int i = 0; i < 256; i++) {
 		m_inv_sbox[m_sbox[i]] = i;
 	}
 }
 
-void AES::gen_inv_mix_col_matrix() {
+void AesBlockCipher::gen_inv_mix_col_matrix() {
 	uint8_t inv_mix_col_mat[16] =
 	{
 		0x0e, 0x0b, 0x0d, 0x09,
@@ -99,7 +101,7 @@ void AES::gen_inv_mix_col_matrix() {
 }
 
 
-bool AES::setKey(const QByteArray& key) {
+bool AesBlockCipher::setKey(const QByteArray& key) {
 	switch (key.size()) {
 	case 16:
 		m_Nr = 10;
@@ -125,7 +127,7 @@ bool AES::setKey(const QByteArray& key) {
 	return true;
 }
 
-void AES::key_expansion() {
+void AesBlockCipher::key_expansion() {
 	std::memset(m_expanded_key, 0, sizeof(m_expanded_key));
 
 	// first Nk words of the expanded key are the key itself
@@ -169,7 +171,7 @@ void AES::key_expansion() {
 
 // == helper functions ===
 
-void AES::print_state(uint8_t* state) {
+void AesBlockCipher::print_state(uint8_t* state) {
 	for (int row = 0; row < 4; row++) {
 		for (int col = 0; col < 4; col++) {
 			std::cout << std::setw(3) << std::hex << (int)state[row * 4 + col] << " ";
@@ -179,21 +181,30 @@ void AES::print_state(uint8_t* state) {
 	std::cout << std::endl;
 }
 
+bool AesBlockCipher::states_match(uint8_t* state_a, uint8_t* state_b) {
+	for (int i = 0; i < 16; i++) {
+		if (state_a[i] != state_b[i]) {
+			return false;
+		}
+	}
+	return true;
+}
+
 // == AES encryption steps ===
 
-void AES::sub_bytes(uint8_t* state) {
+void AesBlockCipher::sub_bytes(uint8_t* state) const {
 	for (int i = 0; i < 16; i++) {
 		state[i] = m_sbox[state[i]];
 	}
 }
 
-void AES::shift_rows(uint8_t* state) {
+void AesBlockCipher::shift_rows(uint8_t* state) const {
 	shift_row_left(&state[4],  1);
 	shift_row_left(&state[8],  2);
 	shift_row_left(&state[12], 3);
 }
 
-void AES::mix_columns(uint8_t* state) {
+void AesBlockCipher::mix_columns(uint8_t* state) const {
 	uint8_t state_after[16]{};
 	for (int row = 0; row < 4; row++) {
 		for (int col = 0; col < 4; col++) {
@@ -209,7 +220,7 @@ void AES::mix_columns(uint8_t* state) {
 	}
 }
 
-void AES::add_round_key(uint8_t* state, uint8_t* expanded_key_block) {
+void AesBlockCipher::add_round_key(uint8_t* state, const uint8_t* expanded_key_block) const {
 	for (int row = 0; row < 4; row++) {
 		for (int col = 0; col < 4; col++) {
 			state[4 * col + row] = state[4 * col + row] ^ expanded_key_block[4 * row + col];
@@ -219,19 +230,19 @@ void AES::add_round_key(uint8_t* state, uint8_t* expanded_key_block) {
 
 // == AES decryption steps ===
 
-void AES::inv_sub_bytes(uint8_t* state) {
+void AesBlockCipher::inv_sub_bytes(uint8_t* state) const {
 	for (int i = 0; i < 16; i++) {
 		state[i] = m_inv_sbox[state[i]];
 	}
 }
 
-void AES::inv_shift_rows(uint8_t* state) {
+void AesBlockCipher::inv_shift_rows(uint8_t* state) const {
 	shift_row_left(&state[4], 3);
 	shift_row_left(&state[8], 2);
 	shift_row_left(&state[12], 1);
 }
 
-void AES::inv_mix_columns(uint8_t* state) {
+void AesBlockCipher::inv_mix_columns(uint8_t* state) const {
 	uint8_t state_after[16]{};
 	for (int row = 0; row < 4; row++) {
 		for (int col = 0; col < 4; col++) {
@@ -249,7 +260,7 @@ void AES::inv_mix_columns(uint8_t* state) {
 
 // == main encryption / decryption functions ==
 
-void AES::cipher(uint8_t* plaintext, uint8_t* ciphertext) { 
+void AesBlockCipher::encryptBlock(const uchar* plaintext, uchar* ciphertext) const {
 	
 	//plaintext -> state
 	uint8_t state[16]{};
@@ -281,7 +292,7 @@ void AES::cipher(uint8_t* plaintext, uint8_t* ciphertext) {
     }
 }
 
-void AES::inv_cipher(uint8_t* ciphertext, uint8_t* plaintext) {
+void AesBlockCipher::decryptBlock(const uchar* ciphertext, uchar* plaintext) const {
 	//ciphertext -> state
 	uint8_t state[16]{};
 	for (int row = 0; row < 4; row++) {
