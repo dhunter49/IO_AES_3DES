@@ -13,6 +13,7 @@ uint8_t GF2_8::add(uint8_t a, uint8_t b) {
 	return a ^ b;
 }
 
+// multiplication without dividing modulo poly 
 uint16_t GF2_8::mult_no_mod(uint8_t a, uint8_t b) {
 	uint16_t ab = 0;
 	uint16_t a_uint16 = (uint16_t)a;
@@ -29,7 +30,7 @@ uint16_t GF2_8::mult_no_mod(uint8_t a, uint8_t b) {
 	return ab;
 }
 
-// potential edge case: x^16 poly, reducible poly
+// division modulo irrpoly a % poly
 uint8_t GF2_8::mod(uint16_t a, uint16_t poly) {
 	uint16_t irrpoly_shift = 0;
 	while (msb_uint16(a) >= msb_uint16(poly)) {
@@ -65,6 +66,7 @@ uint8_t GF2_8::pow(uint8_t a, uint8_t n) {
 	}
 }
 
+// a^254 = a^(-1) in GF(2^8)
 uint8_t GF2_8::inv(uint8_t a) {
 	return pow(a, 254);
 }

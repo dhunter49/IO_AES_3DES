@@ -6,6 +6,8 @@
 #include "../iblockcipher.h"
 
 class AesBlockCipher : public IBlockCipher {
+	friend class AesTest;
+
 private:
 	// fixed arrays for certain operations (sub_bytes/mix_columns/key_expansion) 
 	uint8_t m_sbox[256]{};

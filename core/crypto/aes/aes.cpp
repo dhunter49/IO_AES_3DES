@@ -5,6 +5,7 @@
 #include <iomanip>
 
 namespace {
+	// affine transformation used for sbox generation
 	uint8_t aff(uint8_t a) {
 		uint8_t a_inv = GF2_8::inv(a);
 		uint16_t b = GF2_8::mult_no_mod(a_inv, 31);
@@ -12,7 +13,7 @@ namespace {
 		return c ^ 99;
 	}
 
-	// temp
+	// debug helper functions
 	void print_sbox(uint8_t* sbox) {
 		for (int i = 0; i < 16; i++) {
 			for (int j = 0; j < 16; j++) {
@@ -100,7 +101,6 @@ void AesBlockCipher::gen_inv_mix_col_matrix() {
 	std::memcpy(m_inv_mix_col_matrix, inv_mix_col_mat, 16);
 }
 
-
 bool AesBlockCipher::setKey(const QByteArray& key) {
 	switch (key.size()) {
 	case 16:
@@ -120,8 +120,8 @@ bool AesBlockCipher::setKey(const QByteArray& key) {
 	}
 
 	int key_len = key.size();
-	std::memset(m_key, 0, sizeof(m_key)); // wyczyszczenie pamięci z poprzedniego klucza
-	std::memcpy(m_key, key.constData(), static_cast<size_t>(key_len));
+	std::memset(m_key, 0, sizeof(m_key)); // clearing the key
+	std::memcpy(m_key, key.constData(), static_cast<size_t>(key_len)); // setting the key
 
 	key_expansion();
 	return true;
@@ -137,24 +137,14 @@ void AesBlockCipher::key_expansion() {
 	int total_bytes = 16 * (m_Nr + 1);
 	while (i < total_bytes) {
 		uint8_t temp[4]{};
-		std::memcpy(temp, &m_expanded_key[i - 4], 4); // temp <- w[i-1]
-		//std::cout << "temp: ";
-		//print_word(temp);
+		std::memcpy(temp, &m_expanded_key[i - 4], 4); 
 
 		int word_index = i / 4;
 		if (word_index % m_Nk == 0) {
 			rot_word(temp);
-			//std::cout << "after rot_word: ";
-			//print_word(temp);
-
 			sub_word(temp, m_sbox);
-			//std::cout << "after sub_word: ";
-			//print_word(temp);
-
-			//std::cout << std::hex << std::setw(2) << "rcon[word_index / Nk]: " << (int)m_rcon[(word_index / m_Nk) - 1] << std::endl;
 			temp[0] = temp[0] ^ m_rcon[(word_index / m_Nk) - 1];
-			//std::cout << "after xor with rcon: ";
-			//print_word(temp);
+
 		}
 		else if (m_Nk == 8 && (word_index % 8) == 4) {
 			sub_word(temp, m_sbox);
@@ -165,7 +155,6 @@ void AesBlockCipher::key_expansion() {
 		}
 		std::memcpy(&m_expanded_key[i], temp, 4);
 		i = i + 4;
-		//std::cout << "----------------" << std::endl;
 	}
 }
 
@@ -262,7 +251,7 @@ void AesBlockCipher::inv_mix_columns(uint8_t* state) const {
 
 void AesBlockCipher::encryptBlock(const uchar* plaintext, uchar* ciphertext) const {
 	
-	//plaintext -> state
+	// plaintext -> state
 	uint8_t state[16]{};
 	for (int row = 0; row < 4; row++) {
 		for (int col = 0; col < 4; col++) {
@@ -284,7 +273,7 @@ void AesBlockCipher::encryptBlock(const uchar* plaintext, uchar* ciphertext) con
 	shift_rows(state);
 	add_round_key(state, &m_expanded_key[16 * m_Nr]);
 
-	//state -> ciphertext
+	// state -> ciphertext
     for (int row = 0; row < 4; row++) {
         for (int col = 0; col < 4; col++) {
             ciphertext[4 * row + col] = state[4 * col + row];
@@ -293,7 +282,7 @@ void AesBlockCipher::encryptBlock(const uchar* plaintext, uchar* ciphertext) con
 }
 
 void AesBlockCipher::decryptBlock(const uchar* ciphertext, uchar* plaintext) const {
-	//ciphertext -> state
+	// ciphertext -> state
 	uint8_t state[16]{};
 	for (int row = 0; row < 4; row++) {
 		for (int col = 0; col < 4; col++) {
@@ -301,7 +290,7 @@ void AesBlockCipher::decryptBlock(const uchar* ciphertext, uchar* plaintext) con
 		}
 	}
 
-	// AES encryption
+	// AES decryption
 	add_round_key(state, &m_expanded_key[16 * m_Nr]);
 
 	for (int round = m_Nr - 1; round >= 1; round--) {
@@ -315,12 +304,10 @@ void AesBlockCipher::decryptBlock(const uchar* ciphertext, uchar* plaintext) con
 	inv_sub_bytes(state);
 	add_round_key(state, &m_expanded_key[0]);
 
-	//state -> plaintext
+	// state -> plaintext
 	for (int row = 0; row < 4; row++) {
 		for (int col = 0; col < 4; col++) {
 			plaintext[4 * row + col] = state[4 * col + row];
 		}
 	}
 }
-
-
