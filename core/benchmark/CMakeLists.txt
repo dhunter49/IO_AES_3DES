@@ -18,5 +18,6 @@ add_library(benchmark STATIC
 )
 
 target_link_libraries(benchmark PRIVATE Qt${QT_VERSION_MAJOR}::Core)
+target_include_directories(benchmark PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_compile_definitions(benchmark PRIVATE BENCHMARK_LIBRARY)

@@ -17,5 +17,6 @@ add_library(report STATIC
 )
 
 target_link_libraries(report PRIVATE Qt${QT_VERSION_MAJOR}::Gui)
+target_include_directories(report PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 target_compile_definitions(report PRIVATE REPORT_LIBRARY)
