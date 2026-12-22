@@ -23,3 +23,5 @@ add_subdirectory(core/fileio)
 
 add_subdirectory(cli)
 add_subdirectory(gui)
+
+include(CTest)

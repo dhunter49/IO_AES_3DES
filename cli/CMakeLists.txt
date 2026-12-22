@@ -30,3 +30,7 @@ target_link_libraries(cli PRIVATE errors)
 target_link_libraries(cli PRIVATE crypto)
 target_link_libraries(cli PRIVATE fileio)
 target_link_libraries(cli PRIVATE modes)
+
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
