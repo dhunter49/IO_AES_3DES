@@ -2,12 +2,12 @@
 
 int main(int argc, char* argv[])
 {
-    QCoreApplication app(argc, argv);
+    QCoreApplication a(argc, argv);
 
     // Set up code that uses the Qt event loop here.
     // Call QCoreApplication::quit() or QCoreApplication::exit() to quit the application.
     // A not very useful example would be including
-    // #include <QTimer>s
+    // #include <QTimer>
     // near the top of the file and calling
     // QTimer::singleShot(5000, &a, &QCoreApplication::quit);
     // which quits the application after 5 seconds.
