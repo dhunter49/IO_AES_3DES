@@ -67,6 +67,35 @@ QByteArray buildFileHeader(Algorithm algorithm, Mode mode, const QByteArray &iv)
     return header;
 }
 
+struct FileHeader {
+    Algorithm algorithm;
+    Mode mode;
+    QByteArray iv;
+    int headerSize = 0;
+};
+
+std::optional<FileHeader> tryParseFileHeader(const QByteArray &data) {
+    constexpr int kMinHeaderSize = 7;
+    if (data.size() < kMinHeaderSize)
+        return std::nullopt;
+
+    if (!data.startsWith("ENC1"))
+        throw std::runtime_error("Nieprawidłowy format pliku (brak nagłówka ENC1)");
+
+    const uchar ivLength = static_cast<uchar>(data.at(6));
+    const int totalHeaderSize = kMinHeaderSize + ivLength;
+
+    if (data.size() < totalHeaderSize)
+        return std::nullopt;
+
+    FileHeader header;
+    header.algorithm = static_cast<Algorithm>(static_cast<uchar>(data.at(4)));
+    header.mode = static_cast<Mode>(static_cast<uchar>(data.at(5)));
+    header.iv = data.mid(kMinHeaderSize, ivLength);
+    header.headerSize = totalHeaderSize;
+    return header;
+}
+
 // Command handlers
 int handleEncrypt(QCommandLineParser &parser) {
     const CryptoArguments arguments = parseAndValidateCryptoArguments(parser, true);
@@ -138,7 +167,113 @@ int handleEncrypt(QCommandLineParser &parser) {
 
 int handleDecrypt(QCommandLineParser &parser) {
     const CryptoArguments arguments = parseAndValidateCryptoArguments(parser, false);
-    Q_UNUSED(arguments);
+
+    QByteArray keyBytes;
+    if (!arguments.keyHex.isEmpty()) {
+        keyBytes = parseHexStrict(arguments.keyHex, "--key");
+    } else {
+        const QByteArray fileContent = FileIO::readAll(arguments.keyPath);
+        keyBytes = parseHexStrict(QString::fromLatin1(fileContent), "--key-file");
+    }
+
+    if (arguments.raw) {
+        if (!arguments.algorithm || !arguments.mode)
+            // Should never get here! If user put in wrong argument name this should be handles using UsageError directly in parseAndValidateCryptoArguments
+            throw std::runtime_error("Brak algorytmu lub trybu deszyfrowania");
+
+        const Algorithm algorithm = *arguments.algorithm;
+        const Mode mode = *arguments.mode;
+
+        auto blockCipher = makeBlockCipher(algorithm);
+        if (!blockCipher)
+            // Should happen only when there's no implementation of said algorithm. In end product shouldn't happen.
+            throw std::runtime_error("Nie udało się utworzyć szyfru blokowego");
+
+        ModeCipher cipher(std::move(blockCipher));
+        if (!cipher.setKey(keyBytes))
+            throw UsageError("Nieprawidłowa długość klucza dla wybranego algorytmu");
+
+        const QByteArray iv = parseHexStrict(arguments.iv, "--iv");
+        if (mode != Mode::ECB && iv.size() != cipher.blockSize())
+            throw UsageError("Nieprawidłowa długość IV");
+
+        if (!cipher.begin(mode, false, iv))
+            throw std::runtime_error("Nie udało się zainicjalizować trybu deszyfrowania");
+
+        FileIO::processFile(
+            arguments.input,
+            arguments.output,
+            [&](const QByteArray &in, bool isLast, QByteArray &out) {
+                if (!in.isEmpty()) {
+                    out.append(cipher.update(in));
+                }
+
+                if (isLast) {
+                    const auto finalData = cipher.finish();
+                    if (!finalData)
+                        throw std::runtime_error("Błąd finalizacji deszyfrowania (nieprawidłowy klucz lub uszkodzone dane)");
+                    out.append(*finalData);
+                }
+            },
+            FileIO::kDefaultChunkSize,
+            arguments.force
+            );
+    } else {
+        bool headerParsed = false;
+        QByteArray headerBuffer;
+        std::unique_ptr<ModeCipher> cipher;
+
+        FileIO::processFile(
+            arguments.input,
+            arguments.output,
+            [&](const QByteArray &in, bool isLast, QByteArray &out) {
+                QByteArray dataToProcess = in;
+
+                if (!headerParsed) {
+                    headerBuffer.append(in);
+                    auto parsedHeader = tryParseFileHeader(headerBuffer);
+                    if (!parsedHeader) {
+                        if (isLast)
+                            throw std::runtime_error("Nieprawidłowy lub niekompletny nagłówek pliku");
+                        return;
+                    }
+
+                    auto blockCipher = makeBlockCipher(parsedHeader->algorithm);
+                    if (!blockCipher)
+                        // Should happen only when there's no implementation of said algorithm. In end product shouldn't happen.
+                        throw std::runtime_error("Nie udało się utworzyć szyfru blokowego");
+
+                    cipher = std::make_unique<ModeCipher>(std::move(blockCipher));
+                    if (!cipher->setKey(keyBytes))
+                        throw UsageError("Nieprawidłowa długość klucza dla wybranego algorytmu");
+
+                    if (parsedHeader->mode != Mode::ECB && parsedHeader->iv.size() != cipher->blockSize())
+                        throw std::runtime_error("Nieprawidłowa długość IV w nagłówku");
+
+                    if (!cipher->begin(parsedHeader->mode, false, parsedHeader->iv))
+                        throw std::runtime_error("Nie udało się zainicjalizować trybu deszyfrowania");
+
+                    dataToProcess = headerBuffer.mid(parsedHeader->headerSize);
+                    headerBuffer.clear();
+                    headerParsed = true;
+                }
+
+                if (!dataToProcess.isEmpty()) {
+                    out.append(cipher->update(dataToProcess));
+                }
+
+                if (isLast) {
+                    const auto finalData = cipher->finish();
+                    if (!finalData)
+                        throw std::runtime_error("Błąd finalizacji deszyfrowania (nieprawidłowy klucz lub uszkodzone dane)");
+                    out.append(*finalData);
+                }
+            },
+            FileIO::kDefaultChunkSize,
+            arguments.force
+            );
+    }
+
     return 0;
 }
 
