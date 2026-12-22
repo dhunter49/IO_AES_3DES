@@ -28,7 +28,7 @@ int main(int argc, char *argv[])
     const QStringList args = app.arguments();
     if (args.size() < 2 || args.at(1) == "--help" || args.at(1) == "-h") {
         printGlobalHelp(args.value(0));
-        return args.size() < 2 ? 2 : 0;
+        return args.size() < 2 ? static_cast<int>(ExitCode::Usage) : static_cast<int>(ExitCode::Ok);
     }
 
     const QString cmdName = args.at(1);
@@ -39,7 +39,7 @@ int main(int argc, char *argv[])
     if (!found) {
         QTextStream(stderr) << "Nieznana komenda: " << cmdName << "\n";
         printGlobalHelp(args.value(0));
-        return 2;
+        return static_cast<int>(ExitCode::Usage);
     }
 
     QCommandLineParser parser;
@@ -54,7 +54,7 @@ int main(int argc, char *argv[])
 
     if (!parser.parse(parseArgs)) {
         QTextStream(stderr) << "Błąd: " << parser.errorText() << "\n";
-        return 2;
+        return static_cast<int>(ExitCode::Usage);
     }
     if (parser.isSet("help")) {
         parser.showHelp(0);
@@ -67,6 +67,6 @@ int main(int argc, char *argv[])
         return static_cast<int>(e.code());
     } catch (const std::exception &e) {
         QTextStream(stderr) << "Błąd wewnętrzny: " << e.what() << "\n";
-        return 1;
+        return static_cast<int>(ExitCode::Unexpected);
     }
 }
