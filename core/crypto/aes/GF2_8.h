@@ -1,7 +1,7 @@
 #ifndef gf2_8_H
 #define gf2_8_H
 
-#include <cstdint>
+#include <iostream>
 
 const uint16_t IRRPOLY_GF_2_8 = 0b100011011; // x^8 + x^4 + x^3 + x + 1 = 283(base 10) = 100011011
 

@@ -1,7 +1,8 @@
 #include "gf2_8.h"
 #include "aes.h"
 
-#include <cstdint>
+#include <iostream>
+#include <iomanip>
 
 namespace {
 	// affine transformation used for sbox generation
@@ -10,6 +11,23 @@ namespace {
 		uint16_t b = GF2_8::mult_no_mod(a_inv, 31);
 		uint8_t c = GF2_8::mod(b, 257);
 		return c ^ 99;
+	}
+
+	// debug helper functions
+	void print_sbox(uint8_t* sbox) {
+		for (int i = 0; i < 16; i++) {
+			for (int j = 0; j < 16; j++) {
+				std::cout << std::setw(2) << std::hex << (int)sbox[i * 16 + j] << " ";
+			}
+			std::cout << std::endl;
+		}
+	}
+
+	void print_word(uint8_t* word) {
+		for (int i = 0; i < 4; i++) {
+			std::cout << std::setw(2) << std::hex << (int)word[i] << " ";
+		}
+		std::cout << std::endl;
 	}
 
 	// shift_row transformation
@@ -140,9 +158,18 @@ void AesBlockCipher::key_expansion() {
 	}
 }
 
-// == helper functions //===
+// == helper functions ===
 
-// needed for unit tests
+void AesBlockCipher::print_state(uint8_t* state) {
+	for (int row = 0; row < 4; row++) {
+		for (int col = 0; col < 4; col++) {
+			std::cout << std::setw(3) << std::hex << (int)state[row * 4 + col] << " ";
+		}
+		std::cout << std::endl;
+	}
+	std::cout << std::endl;
+}
+
 bool AesBlockCipher::states_match(uint8_t* state_a, uint8_t* state_b) {
 	for (int i = 0; i < 16; i++) {
 		if (state_a[i] != state_b[i]) {
