@@ -59,4 +59,5 @@ compile_commands.json
 .vs
 
 # Cmake user presets
+CMakePresets.json
 CMakeUserPresets.json

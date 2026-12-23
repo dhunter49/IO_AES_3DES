@@ -1,4 +1,4 @@
-#include "GF2_8.h"
+#include "gf2_8.h"
 
 uint16_t GF2_8::msb_uint16(uint16_t n) {
 	n |= n >> 1;
