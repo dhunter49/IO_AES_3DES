@@ -41,6 +41,7 @@ jobs:
         with:
           version: '6.8.*'
           arch: ${{ matrix.qt_arch }}
+          cache: true
 
       - name: Configure CMake
         run: >
