@@ -48,16 +48,27 @@ bool ThreeDES::setKey(const QByteArray &key) {
 }
 
 void ThreeDES::encryptBlock(const uchar *in, uchar *out) const {
-    if (!m_keySet) return;
-    Q_UNUSED(in);
-    Q_UNUSED(out);
+    if (!m_keySet || !in || !out) return;
 
+    uint64_t block = ThreeDESBits::bytesToUint64(in);
+
+    block = desProcessBlock(block, m_subkeys1, false);
+    block = desProcessBlock(block, m_subkeys2, true);
+    block = desProcessBlock(block, m_subkeys3, false);
+
+    ThreeDESBits::uint64ToBytes(block, out);
 }
 
 void ThreeDES::decryptBlock(const uchar *in, uchar *out) const {
-    if (!m_keySet) return;
-    Q_UNUSED(in);
-    Q_UNUSED(out);
+    if (!m_keySet || !in || !out) return;
+
+    uint64_t block = ThreeDESBits::bytesToUint64(in);
+
+    block = desProcessBlock(block, m_subkeys3, true);
+    block = desProcessBlock(block, m_subkeys2, false);
+    block = desProcessBlock(block, m_subkeys1, true);
+
+    ThreeDESBits::uint64ToBytes(block, out);
 }
 
 uint32_t ThreeDES::feistel(uint32_t right32, uint64_t subkey48) {
@@ -79,4 +90,24 @@ uint32_t ThreeDES::feistel(uint32_t right32, uint64_t subkey48) {
     return static_cast<uint32_t>(
         ThreeDESBits::permute(sboxOutput, ThreeDESTables::P, 32, 32)
         );
+}
+
+uint64_t ThreeDES::desProcessBlock(uint64_t block64, const uint64_t subkeys[16], bool decrypt) {
+
+    uint64_t permuted = ThreeDESBits::permute(block64, ThreeDESTables::IP, 64, 64);
+
+    uint32_t L = static_cast<uint32_t>((permuted >> 32) & 0xFFFFFFFF);
+    uint32_t R = static_cast<uint32_t>(permuted & 0xFFFFFFFF);
+
+
+    for (int round = 0; round < 16; ++round) {
+        int keyIdx = decrypt ? (15 - round) : round;
+        uint32_t nextR = L ^ feistel(R, subkeys[keyIdx]);
+        L = R;
+        R = nextR;
+    }
+
+
+    uint64_t preOutput = (static_cast<uint64_t>(R) << 32) | L;
+    return ThreeDESBits::permute(preOutput, ThreeDESTables::FP, 64, 64);
 }
