@@ -1,5 +1,15 @@
 #include "commands.h"
 #include "usageError.h"
+#include "keygen.h"
+#include "algorithm.h"
+#include <QFile>
+#include "fileio.h"
+#include <QTextStream>
+#include "mode.h"
+#include "modecipher.h"
+#include <QRandomGenerator>
+#include "cipherfactory.h"
+#include "argumentParsersAndValidators.h"
 
 namespace {
 
@@ -31,201 +41,266 @@ QCommandLineOption optWarmup()    { return QCommandLineOption("warmup", "Liczba 
 QCommandLineOption optOperation() { return QCommandLineOption("operation", "Operacja: encrypt | decrypt | both", "op", "both"); }
 QCommandLineOption optFormat()    { return QCommandLineOption("format", "Format wyjściowy: csv | json", "fmt", "csv"); }
 
-// Flags validation
-QString required(const QCommandLineParser &parser, const QString &parameterName) {
-    if(!parser.isSet(parameterName))
-        throw UsageError("brak wymaganej opcji --" + parameterName.toStdString());
-    return parser.value(parameterName);
+QByteArray parseHexStrict(const QString &hexStr, const QString &fieldName) {
+    const QByteArray clean = hexStr.trimmed().toLatin1();
+    if (clean.size() % 2 != 0)
+        throw UsageError("Nieparzysta liczba znaków hex dla " + fieldName.toStdString());
+    const QByteArray decoded = QByteArray::fromHex(clean);
+    if (decoded.size() * 2 != clean.size())
+        throw UsageError("Niepoprawny format hex dla " + fieldName.toStdString());
+    return decoded;
 }
 
-QString choiceValue(const QString &value, const QString &parameterName, const QStringList &allowedValues) {
-    const QString normalizedValue = value.toLower();
-    if (!allowedValues.contains(normalizedValue))
-        throw UsageError("niepoprawna wartość --" + parameterName.toStdString() + ": " + normalizedValue.toStdString() + " (dozwolone wartości: " + allowedValues.join(", ").toStdString() + ")");
-    return normalizedValue;
+QByteArray generateRandomIv(int size) {
+    QByteArray iv(size, Qt::Uninitialized);
+    QRandomGenerator::system()->fillRange(reinterpret_cast<quint32 *>(iv.data()), size / 4);
+    return iv;
 }
 
-QString choice(const QCommandLineParser &parser, const QString &parameterName, const QStringList &allowedValues)
-{
-    return choiceValue(required(parser, parameterName), parameterName, allowedValues);
+QByteArray buildFileHeader(Algorithm algorithm, Mode mode, const QByteArray &iv) {
+    QByteArray header;
+    header.append("ENC1", 4);
+    header.append(static_cast<char>(algorithm));
+    header.append(static_cast<char>(mode));
+    header.append(static_cast<char>(iv.size()));
+    header.append(iv);
+    return header;
 }
 
-QString optionalChoice(const QCommandLineParser &parser, const QString &parameterName, const QStringList &allowedValues)
-{
-    return choiceValue(parser.value(parameterName), parameterName, allowedValues);
-}
-
-QStringList choiceList(const QCommandLineParser &parser, const QString &parameterName, const QStringList &allowedValues, bool allowAll = true)
-{
-    const QStringList items = parser.value(parameterName).toLower().split(',', Qt::SkipEmptyParts);
-    if (items.isEmpty())
-        throw UsageError("pusta lista dla --" + parameterName.toStdString());
-    if (allowAll && items.contains("all")) {
-        if (items.size() > 1)
-            throw UsageError("'all' nie może być łączone z innymi wartościami w --" + parameterName.toStdString());
-        return {"all"};
-    }
-    QStringList result;
-    for (const QString &item : items)
-        result.append(choiceValue(item.trimmed(), parameterName, allowedValues));
-    return result;
-}
-
-int positiveInt(const QCommandLineParser &parser, const QString &parameterName, bool allowZero = false)
-{
-    bool conversionOk = false;
-    const int number = parser.value(parameterName).toInt(&conversionOk);
-    if (!conversionOk || (allowZero ? number < 0 : number <= 0))
-        throw UsageError("--" + parameterName.toStdString() + " musi być poprawną liczbą całkowitą");
-    return number;
-}
-
-// Parsed arguments structures
-struct CryptoArgs {
-    QString algorithm;
-    QString implementation;
-    QString mode;
-    QString keyPath;
-    QString keyHex;
-    int keySize = 128;
-    QString input;
-    QString output;
-    bool force = false;
-    bool raw = false;
-    QString iv;
+struct FileHeader {
+    Algorithm algorithm;
+    Mode mode;
+    QByteArray iv;
+    int headerSize = 0;
 };
 
-struct KeygenArgs {
-    QString algorithm;
-    int keySize = 128;
-    QString output;
-    bool force = false;
-};
+std::optional<FileHeader> tryParseFileHeader(const QByteArray &data) {
+    constexpr int kMinHeaderSize = 7;
+    if (data.size() < kMinHeaderSize)
+        return std::nullopt;
 
-struct BenchArgs {
-    QStringList algorithms;
-    QStringList implementations;
-    QStringList modes;
-    QStringList sizes;
-    int iterations = 100;
-    int warmup = 5;
-    QString operation;
-    QString format;
-    QString output;
-};
+    if (!data.startsWith("ENC1"))
+        throw std::runtime_error("Nieprawidłowy format pliku (brak nagłówka ENC1)");
 
-// Arguments parsing helpers
-CryptoArgs readCryptoArgs(const QCommandLineParser &parser, bool isEncrypt){
-    CryptoArgs args;
-    // Parse all argumets, also verify them. File verification later on.
-    // Here only UsageErrors may be thrown.
-    args.raw = parser.isSet("raw");
-    args.force = parser.isSet("force");
-    args.output = parser.value("output");
-    args.input = parser.value("input");
-    args.implementation = optionalChoice(parser, "impl", {"soft", "aesni", "auto"});
+    const uchar ivLength = static_cast<uchar>(data.at(6));
+    const int totalHeaderSize = kMinHeaderSize + ivLength;
 
-    // Strictly one option should be set out of --key and --key-file
-    if(parser.isSet("key-file") && parser.isSet("key"))
-        throw UsageError("nie można użyć opcji --key oraz --key-file jednocześnie");
-    if(!parser.isSet("key-file") && !parser.isSet("key"))
-        throw UsageError("zdefiniuj klucz używając --key lub --key-file");
+    if (data.size() < totalHeaderSize)
+        return std::nullopt;
 
-    if (parser.isSet("key-file"))
-        args.keyPath = parser.value("key-file");
-    else
-        args.keyHex = parser.value("key");
-
-    if(isEncrypt || args.raw)
-        // Check if algorithm is set correctly when it's required
-        args.algorithm = choice(parser, "algorithm", {"aes", "3des"});
-    else if (parser.isSet("algorithm"))
-        // Decrypting and no --raw
-        // Throw error when algorithm shall not be set, but is
-        throw UsageError("Opcja --algorithm może być ustawiona tylko razem z --raw");
-
-    // Check if other options are set when --raw is
-    if(args.raw){
-        args.mode = choice(parser, "mode", {"ecb", "cbc", "ctr"});
-        args.iv = required(parser, "iv");
-    } else {
-        // Without --raw, --iv is forbidden and --mode cannot override header on decrypt
-        if (parser.isSet("iv"))
-            throw UsageError("opcja --iv jest dozwolona tylko z --raw");
-        if (!isEncrypt && parser.isSet("mode"))
-            throw UsageError("opcja --mode przy deszyfrowaniu jest dozwolona tylko z --raw");
-        args.mode = optionalChoice(parser, "mode", {"ecb", "cbc", "ctr"});
-    }
-
-    // Check if --key-size is used only when applicable
-    if (parser.isSet("key-size")) {
-        if (!args.algorithm.isEmpty() && args.algorithm != "aes")
-            throw UsageError("opcja --key-size dotyczy wyłącznie algorytmu AES");
-        if (!isEncrypt && !args.raw)
-            throw UsageError("opcja --key-size przy deszyfrowaniu jest dozwolona tylko z --raw");
-    }
-    args.keySize = optionalChoice(parser, "key-size", {"128", "192", "256"}).toInt();
-
-    return args;
-}
-
-KeygenArgs readKeygenArgs(const QCommandLineParser &parser) {
-    KeygenArgs args;
-    // Algorithm is always required for keygen
-    args.algorithm = choice(parser, "algorithm", {"aes", "3des"});
-
-    // --key-size applies only to AES
-    if (parser.isSet("key-size") && args.algorithm != "aes")
-        throw UsageError("opcja --key-size dotyczy wyłącznie algorytmu AES");
-    args.keySize = optionalChoice(parser, "key-size", {"128", "192", "256"}).toInt();
-
-    args.output = parser.value("output");
-    args.force = parser.isSet("force");
-    return args;
-}
-
-BenchArgs readBenchArgs(const QCommandLineParser &parser) {
-    BenchArgs args;
-    // Parse comma-separated lists (or 'all')
-    args.algorithms = choiceList(parser, "algorithm", {"aes", "3des"}, true);
-    args.implementations = choiceList(parser, "impl", {"soft", "aesni"}, true);
-    args.modes = choiceList(parser, "mode", {"ecb", "cbc", "ctr"}, true);
-
-    args.sizes = parser.value("sizes").split(',', Qt::SkipEmptyParts);
-    if (args.sizes.isEmpty())
-        throw UsageError("pusta lista dla --sizes");
-
-    // Validate repetition counts and output formatting
-    args.iterations = positiveInt(parser, "iterations", false);
-    args.warmup = positiveInt(parser, "warmup", true);
-    args.operation = optionalChoice(parser, "operation", {"encrypt", "decrypt", "both"});
-    args.format = optionalChoice(parser, "format", {"csv", "json"});
-    args.output = parser.value("output");
-    return args;
+    FileHeader header;
+    header.algorithm = static_cast<Algorithm>(static_cast<uchar>(data.at(4)));
+    header.mode = static_cast<Mode>(static_cast<uchar>(data.at(5)));
+    header.iv = data.mid(kMinHeaderSize, ivLength);
+    header.headerSize = totalHeaderSize;
+    return header;
 }
 
 // Command handlers
 int handleEncrypt(QCommandLineParser &parser) {
-    const CryptoArgs args = readCryptoArgs(parser, true);
-    Q_UNUSED(args);
+    const CryptoArguments arguments = parseAndValidateCryptoArguments(parser, true);
+
+    if (!arguments.algorithm || !arguments.mode)
+        // Should never get here! If user put in wrong argument name this should be handles using UsageError directly in parseAndValidateCryptoArguments
+        throw std::runtime_error("Brak algorytmu lub trybu szyfrowania");
+
+    const Algorithm algorithm = *arguments.algorithm;
+    const Mode mode = *arguments.mode;
+
+    QByteArray keyBytes;
+    if (!arguments.keyHex.isEmpty()) {
+        keyBytes = parseHexStrict(arguments.keyHex, "--key");
+    } else {
+        const QByteArray fileContent = FileIO::readAll(arguments.keyPath);
+        keyBytes = parseHexStrict(QString::fromLatin1(fileContent), "--key-file");
+    }
+
+    auto blockCipher = makeBlockCipher(algorithm);
+    if (!blockCipher)
+        // Should happen only when there's no implementation of said algorithm. In end product shouldn't happen.
+        throw std::runtime_error("Nie udało się utworzyć szyfru blokowego");
+
+    ModeCipher cipher(std::move(blockCipher));
+    if (!cipher.setKey(keyBytes))
+        throw UsageError("Nieprawidłowa długość klucza dla wybranego algorytmu");
+
+    QByteArray iv;
+    if (arguments.raw) {
+        iv = parseHexStrict(arguments.iv, "--iv");
+        if (*arguments.mode != Mode::ECB && iv.size() != cipher.blockSize())
+            throw UsageError("Nieprawidłowa długość IV");
+    } else if (*arguments.mode != Mode::ECB) {
+        iv = generateRandomIv(cipher.blockSize());
+    }
+
+    if (!cipher.begin(*arguments.mode, true, iv))
+        throw std::runtime_error("Nie udało się zainicjalizować trybu szyfrowania");
+
+    bool headerWritten = arguments.raw;
+
+    FileIO::processFile(
+        arguments.input,
+        arguments.output,
+        [&](const QByteArray &in, bool isLast, QByteArray &out) {
+            if (!headerWritten) {
+                out.append(buildFileHeader(algorithm, mode, iv));
+                headerWritten = true;
+            }
+
+            if (!in.isEmpty()) {
+                out.append(cipher.update(in));
+            }
+
+            if (isLast) {
+                const auto finalData = cipher.finish();
+                if (!finalData)
+                    throw std::runtime_error("Błąd finalizacji szyfrowania");
+                out.append(*finalData);
+            }
+        },
+        FileIO::kDefaultChunkSize,
+        arguments.force
+        );
+
     return 0;
 }
 
 int handleDecrypt(QCommandLineParser &parser) {
-    const CryptoArgs args = readCryptoArgs(parser, false);
-    Q_UNUSED(args);
+    const CryptoArguments arguments = parseAndValidateCryptoArguments(parser, false);
+
+    QByteArray keyBytes;
+    if (!arguments.keyHex.isEmpty()) {
+        keyBytes = parseHexStrict(arguments.keyHex, "--key");
+    } else {
+        const QByteArray fileContent = FileIO::readAll(arguments.keyPath);
+        keyBytes = parseHexStrict(QString::fromLatin1(fileContent), "--key-file");
+    }
+
+    if (arguments.raw) {
+        if (!arguments.algorithm || !arguments.mode)
+            // Should never get here! If user put in wrong argument name this should be handles using UsageError directly in parseAndValidateCryptoArguments
+            throw std::runtime_error("Brak algorytmu lub trybu deszyfrowania");
+
+        const Algorithm algorithm = *arguments.algorithm;
+        const Mode mode = *arguments.mode;
+
+        auto blockCipher = makeBlockCipher(algorithm);
+        if (!blockCipher)
+            // Should happen only when there's no implementation of said algorithm. In end product shouldn't happen.
+            throw std::runtime_error("Nie udało się utworzyć szyfru blokowego");
+
+        ModeCipher cipher(std::move(blockCipher));
+        if (!cipher.setKey(keyBytes))
+            throw UsageError("Nieprawidłowa długość klucza dla wybranego algorytmu");
+
+        const QByteArray iv = parseHexStrict(arguments.iv, "--iv");
+        if (mode != Mode::ECB && iv.size() != cipher.blockSize())
+            throw UsageError("Nieprawidłowa długość IV");
+
+        if (!cipher.begin(mode, false, iv))
+            throw std::runtime_error("Nie udało się zainicjalizować trybu deszyfrowania");
+
+        FileIO::processFile(
+            arguments.input,
+            arguments.output,
+            [&](const QByteArray &in, bool isLast, QByteArray &out) {
+                if (!in.isEmpty()) {
+                    out.append(cipher.update(in));
+                }
+
+                if (isLast) {
+                    const auto finalData = cipher.finish();
+                    if (!finalData)
+                        throw std::runtime_error("Błąd finalizacji deszyfrowania (nieprawidłowy klucz lub uszkodzone dane)");
+                    out.append(*finalData);
+                }
+            },
+            FileIO::kDefaultChunkSize,
+            arguments.force
+            );
+    } else {
+        bool headerParsed = false;
+        QByteArray headerBuffer;
+        std::unique_ptr<ModeCipher> cipher;
+
+        FileIO::processFile(
+            arguments.input,
+            arguments.output,
+            [&](const QByteArray &in, bool isLast, QByteArray &out) {
+                QByteArray dataToProcess = in;
+
+                if (!headerParsed) {
+                    headerBuffer.append(in);
+                    auto parsedHeader = tryParseFileHeader(headerBuffer);
+                    if (!parsedHeader) {
+                        if (isLast)
+                            throw std::runtime_error("Nieprawidłowy lub niekompletny nagłówek pliku");
+                        return;
+                    }
+
+                    auto blockCipher = makeBlockCipher(parsedHeader->algorithm);
+                    if (!blockCipher)
+                        // Should happen only when there's no implementation of said algorithm. In end product shouldn't happen.
+                        throw std::runtime_error("Nie udało się utworzyć szyfru blokowego");
+
+                    cipher = std::make_unique<ModeCipher>(std::move(blockCipher));
+                    if (!cipher->setKey(keyBytes))
+                        throw UsageError("Nieprawidłowa długość klucza dla wybranego algorytmu");
+
+                    if (parsedHeader->mode != Mode::ECB && parsedHeader->iv.size() != cipher->blockSize())
+                        throw std::runtime_error("Nieprawidłowa długość IV w nagłówku");
+
+                    if (!cipher->begin(parsedHeader->mode, false, parsedHeader->iv))
+                        throw std::runtime_error("Nie udało się zainicjalizować trybu deszyfrowania");
+
+                    dataToProcess = headerBuffer.mid(parsedHeader->headerSize);
+                    headerBuffer.clear();
+                    headerParsed = true;
+                }
+
+                if (!dataToProcess.isEmpty()) {
+                    out.append(cipher->update(dataToProcess));
+                }
+
+                if (isLast) {
+                    const auto finalData = cipher->finish();
+                    if (!finalData)
+                        throw std::runtime_error("Błąd finalizacji deszyfrowania (nieprawidłowy klucz lub uszkodzone dane)");
+                    out.append(*finalData);
+                }
+            },
+            FileIO::kDefaultChunkSize,
+            arguments.force
+            );
+    }
+
     return 0;
 }
 
 int handleKeygen(QCommandLineParser &parser) {
-    const KeygenArgs args = readKeygenArgs(parser);
-    Q_UNUSED(args);
+    const KeygenArguments arguments = parseAndValidateKeygenArguments(parser);
+    QByteArray key = Keygen::generateKey(arguments.algorithm, arguments.keySize);
+
+    const QByteArray hex = key.toHex() + '\n';
+
+    if (arguments.output.isEmpty() || arguments.output == "-") {
+        QFile out;
+        if (!out.open(stdout, QIODevice::WriteOnly))
+            throw IoError("Nie można otworzyć stdout");
+        out.write(hex);
+        out.flush();
+        return 0;
+    }
+
+    FileIO::writeAll(arguments.output, hex, arguments.force);
+
+    QTextStream(stderr) << "Klucz zapisany do " << arguments.output << "\n";
     return 0;
 }
 
-int handleBench(QCommandLineParser &parser) {
-    const BenchArgs args = readBenchArgs(parser);
-    Q_UNUSED(args);
+int handleBenchmark(QCommandLineParser &parser) {
+    const BenchArguments arguments = parseAndValidateBenchmarkArguments(parser);
+    Q_UNUSED(arguments);
     return 0;
 }
 
@@ -301,7 +376,7 @@ QList<CommandSpec> &commands()
                 optFormat(),
                 optOutput()
             },
-            handleBench
+            handleBenchmark
         },
         {
             "selftest",

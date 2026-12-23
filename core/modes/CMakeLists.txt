@@ -12,10 +12,10 @@ find_package(QT NAMES Qt6 Qt5 REQUIRED COMPONENTS Core)
 find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core)
 
 add_library(modes STATIC
-  modes.cpp
-  modes.h
   mode.h
   modecipher.h
+  mode.cpp
+  modecipher.cpp
 )
 
 target_link_libraries(modes PUBLIC crypto)

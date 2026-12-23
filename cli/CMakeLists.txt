@@ -14,9 +14,9 @@ find_package(Qt${QT_VERSION_MAJOR} REQUIRED COMPONENTS Core)
 
 add_executable(cli
   main.cpp
-  commands.h
-  commands.cpp
+  commands.h commands.cpp
   usageError.h
+  argumentParsersAndValidators.h argumentParsersAndValidators.cpp
 )
 target_link_libraries(cli PRIVATE Qt${QT_VERSION_MAJOR}::Core)
 
@@ -27,3 +27,10 @@ install(TARGETS cli
 )
 
 target_link_libraries(cli PRIVATE errors)
+target_link_libraries(cli PRIVATE crypto)
+target_link_libraries(cli PRIVATE fileio)
+target_link_libraries(cli PRIVATE modes)
+
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
