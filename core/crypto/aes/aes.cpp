@@ -1,8 +1,6 @@
 #include "gf2_8.h"
 #include "aes.h"
 
-#include <cstdint>
-
 namespace {
 	// affine transformation used for sbox generation
 	uint8_t aff(uint8_t a) {
