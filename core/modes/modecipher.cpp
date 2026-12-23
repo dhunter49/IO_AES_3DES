@@ -1,4 +1,5 @@
 #include "modecipher.h"
+#include <stdexcept>
 
 ModeCipher::ModeCipher(std::unique_ptr<IBlockCipher> block)
     : m_block(std::move(block)) {}
