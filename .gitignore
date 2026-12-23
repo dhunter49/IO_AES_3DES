@@ -57,6 +57,3 @@ compile_commands.json
 
 # Visual studio files
 .vs
-
-# Cmake user presets
-CMakeUserPresets.json
