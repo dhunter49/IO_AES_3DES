@@ -19,6 +19,10 @@ add_library(crypto STATIC
   algorithm.cpp
   cipherfactory.cpp
 
+  aes/gf2_8.cpp
+  aes/gf2_8.h
+  aes/aes.cpp 
+  aes/aes.h
 )
 
 target_link_libraries(crypto PUBLIC Qt${QT_VERSION_MAJOR}::Core)
