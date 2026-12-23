@@ -60,3 +60,5 @@ compile_commands.json
 
 # CLion files
 .idea/
+# Cmake user presets
+CMakeUserPresets.json
