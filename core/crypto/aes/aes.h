@@ -1,7 +1,7 @@
 #ifndef aes_H
 #define aes_H
 
-#include <iostream>
+#include <cstdint>
 #include <QByteArray>
 #include "../iblockcipher.h"
 
@@ -54,7 +54,6 @@ public:
 	void key_expansion();
 
 	// helper functions for testing
-	static void print_state(uint8_t* state);
 	static bool states_match(uint8_t* state_a, uint8_t* state_b); 
 
 	// == AES encryption steps ==
